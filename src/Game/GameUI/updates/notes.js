@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // Turkish terms and voice (greyside-coder fork, 2026-12-15): Game/AI/locales/trStyleGuide.js, the
+    // glossary applied to public/lang by scripts/i18n/apply-tr-glossary.mjs, keys put back by jsonKeyRepair.js.
+    id: "2026-12-turkish-terms",
+    kind: "minor",
+    date: "2026-12-15",
+    banners: [
+      {
+        title: "Statecraft in proper Turkish",
+        items: [
+          "In Turkish, the game now uses the terms of statecraft and diplomacy: puppet states are uydu devletler, overlords hâmi devletler, treaties antlaşmalar and events olaylar.",
+          "When you play in Turkish, the AI writes events, reports and letters in the formal voice of state papers and diplomatic notes.",
+          "A skip that a model answered with its field names in Turkish is now read instead of failing.",
+        ],
+      },
+    ],
+  },
+  {
     // Local models (greyside-coder fork, 2026-12-15): Game/AI/promptProfile.js and profiles/compact.js shape a
     // request for a small model on this machine; server/aiEnv.js and Game/AI/envConnection.js set the AI up from .env.
     id: "2026-12-local-models-compact",
