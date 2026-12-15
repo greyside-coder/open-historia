@@ -3,7 +3,11 @@
 // Usage:
 //   node scripts/prompt-size.mjs <save> [--task jumpForward|autoJumpForward] [--days 30]
 //        [--regions regions.geojson] [--cities cities.geojson] [--json out.json] [--dump prompt.txt]
-//        [--past-talks]
+//        [--past-talks] [--profile compact] [--context-tokens 16384]
+//
+// --profile compact: the request as a small local model is sent it
+// (Game/AI/promptProfile.js): the system prompt cut by section, the slimmer
+// output function, the budget from --context-tokens when given.
 //
 // --past-talks: the older conversations kept on file (Game/AI/chatArchive.js)
 // are indexed and searched as the game does it, by the model that ships with
@@ -245,8 +249,26 @@ const schemaSizes = (tools) => {
 };
 
 let toGeminiSchema = null;
+let shapeRequestForProfile = null;
+const profileFlag = flag("profile", "standard");
 function report() {
-  const body = captured || {};
+  let body = captured || {};
+  if (profileFlag === "compact" && shapeRequestForProfile) {
+    const blocksIn = Array.isArray(body.system) ? body.system : [{ type: "text", text: String(body.system ?? "") }];
+    const outputIn = Array.isArray(body.tools) ? body.tools[0] : null;
+    const shaped = shapeRequestForProfile({
+      profile: "compact",
+      systemPrompt: blocksIn.map((block) => block.text).join(""),
+      tool: outputIn ? { name: outputIn.name, description: outputIn.description, schema: outputIn.input_schema } : null,
+      contextTokens: Number(flag("context-tokens", 0)) || 0,
+    });
+    body = {
+      ...body,
+      system: [{ type: "text", text: shaped.systemPrompt }],
+      tools: shaped.tool ? [{ name: shaped.tool.name, description: shaped.tool.description, input_schema: shaped.tool.schema }] : body.tools,
+    };
+    say(`compact profile: dropped ${shaped.stats.dropped.join(", ") || "nothing"}; budget ${shaped.stats.budgetChars} chars`);
+  }
   const output = Array.isArray(body.tools) ? body.tools[0] : null;
   const geminiChars = output && toGeminiSchema ? JSON.stringify(toGeminiSchema(output.input_schema)).length : null;
   const blocks = Array.isArray(body.system) ? body.system : [{ type: "text", text: String(body.system ?? "") }];
@@ -301,6 +323,7 @@ const load = (relative) => import(pathToFileURL(path.join(root, relative)).href)
 const gameplay = await load("src/Game/AI/gameplay.js");
 // Loaded now: the capture ends the process from inside a fetch.
 ({ toGeminiSchema } = await load("src/Game/AI/geminiSchema.js"));
+({ shapeRequestForProfile } = await load("src/Game/AI/promptProfile.js"));
 ({ measurePromptSections } = await load("src/Game/AI/contextDiagnostics.js"));
 template = JSON.parse(fs.readFileSync(path.join(root, "src/Game/AI/defaultPrompts.json"), "utf8")).tasks[taskKey] || "";
 const originalExit = process.exit.bind(process);

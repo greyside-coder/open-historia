@@ -32,6 +32,7 @@ import {
     requestChars,
 } from "./contextWindow.js";
 import { endpointIsLocal, isLocalHostname } from "./localEndpoint.js";
+import { profileForEntry, readProfileSettings, shapeRequestForProfile } from "./promptProfile.js";
 import { createKoboldCppMemory, endpointOriginOf, isKoboldCppModelName, saysKoboldCpp } from "./koboldCpp.js";
 import { MIN_CACHEABLE_PREFIX_CHARS, renderTemplateCached, splitSystemPromptForCache } from "./promptLayout.js";
 import { looksLikeModelFilePath, resolveServedModelId } from "./modelIds.js";
@@ -641,8 +642,21 @@ const directFetch = (url, { method = "POST", headers = {}, payload, signal } = {
 // fetch() rejects with a TypeError on a CORS or network failure (an HTTP error
 // status still resolves). An abort rejects with an AbortError, which must not
 // trigger the relay fallback.
+// A request whose key the server holds (the .env connection, envConnection.js)
+// carries this header, and goes through the relay, which swaps it for the key.
+const SERVER_KEY_HEADER = "X-OH-Server-Key";
+const wantsServerKey = (headers) => Object.keys(headers ?? {}).some((key) => key.toLowerCase() === SERVER_KEY_HEADER.toLowerCase());
+const withoutServerKey = (headers) => Object.fromEntries(Object.entries(headers ?? {}).filter(([key]) => key.toLowerCase() !== SERVER_KEY_HEADER.toLowerCase()));
+
 async function providerFetch(url, options = {}) {
     const origin = endpointOrigin(url);
+
+    if (wantsServerKey(options.headers)) {
+        // Only the game's own server holds the key; elsewhere the request goes
+        // out without one, and the provider's refusal says so.
+        if (PAGE_IS_LOCAL) return relayFetch(url, options);
+        options = { ...options, headers: withoutServerKey(options.headers) };
+    }
 
     if (PAGE_IS_LOCAL && relayOnlyOrigins.has(origin)) {
         return relayOnlyOrigins.remember(origin, await relayFetch(url, options));
@@ -1921,7 +1935,9 @@ async function callOpenAICompatible(systemPrompt, history, opts = {}) {
 
     const headers = {
         "Content-Type": "application/json",
-        ...(settings.apiKey.trim() ? { Authorization: `Bearer ${settings.apiKey.trim()}` } : {}),
+        ...(settings.apiKey.trim() ? { Authorization: `Bearer ${settings.apiKey.trim()}` }
+            // The .env connection's key is the server's: the relay adds it (providerFetch).
+            : settings.serverKey ? { [SERVER_KEY_HEADER]: "1" } : {}),
     };
 
     const model = await resolveModel("openai-compatible", {
@@ -3050,6 +3066,24 @@ export async function callAI(systemPrompt, history, opts = {}) {
         tools: [providerOpts.tool, ...(Array.isArray(lookups?.tools) ? lookups.tools : [])].filter(Boolean),
     }));
     const answerReserve = Number(providerOpts.maxTokens) > 0 ? Number(providerOpts.maxTokens) : DEFAULT_ANSWER_RESERVE_TOKENS;
+    // The request as each entry is sent it (promptProfile.js): a small model
+    // on this machine gets the compact prompt and output function, everything
+    // else the request as built. Shaped once per profile for the whole call.
+    const profileSettings = readProfileSettings();
+    const shapedRequests = new Map();
+    const requestFor = (entry) => {
+        const profile = profileForEntry(entry, profileSettings.setting, { isLocal: endpointIsLocal });
+        if (!shapedRequests.has(profile)) {
+            const shaped = shapeRequestForProfile({ profile, systemPrompt, tool: providerOpts.tool, contextTokens: profileSettings.contextTokens });
+            const tokens = profile === "standard" ? requestTokens : estimateTokens(requestChars({
+                systemPrompt: shaped.systemPrompt,
+                history,
+                tools: [shaped.tool, ...(Array.isArray(lookups?.tools) ? lookups.tools : [])].filter(Boolean),
+            }));
+            shapedRequests.set(profile, { profile, ...shaped, tokens });
+        }
+        return shapedRequests.get(profile);
+    };
     // Lookup rounds answered on one entry go on to the next (runWithLookups);
     // a caller that retries hands in its own carry so its retry keeps them too.
     const lookupCarry = lookups?.carry && typeof lookups.carry === "object" ? lookups.carry : createLookupCarry();
@@ -3100,7 +3134,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
             // What the player started, of a kind the entry ticks, and not part of
             // a skip the player sent on to their key (Use API key).
             serves: (entry) => entryServesCall(entry, { spender, agentKind, requestKind, skipPassedOn: agentClient.skipPassedOn() }),
-            canAttempt: (entry) => entry.provider === AGENT_PROVIDER ? "" : contextWindows.refusal(contextWindowKey(entry), requestTokens, { reserveTokens: answerReserve, trustLearned: windowIsLearned(entry) }),
+            canAttempt: (entry) => entry.provider === AGENT_PROVIDER ? "" : contextWindows.refusal(contextWindowKey(entry), requestFor(entry).tokens, { reserveTokens: answerReserve, trustLearned: windowIsLearned(entry) }),
             tooBigError: (refused) => providerFailureError(
                 nothingFitsMessage(refused.map(({ entry, reason }) => ({ label: entry.label, reason })), requestTokens),
                 { kind: "tooBig", reason: "no entry in the Fallback list can fit this request" },
@@ -3114,7 +3148,16 @@ export async function callAI(systemPrompt, history, opts = {}) {
                 const koboldCpp = entryIsKoboldCpp(entry);
                 const limit = entryOutputLimit(entry, providerOpts.maxTokens, koboldCpp);
                 attemptLimit = limit;
-                logDebugEvent("ai-call", `${label}: request to ${entry.label} [${entry.provider}] (~${requestTokens} tokens).`, {
+                const shaped = requestFor(entry);
+                if (shaped.stats) {
+                    logDebugEvent("ai-call", `${label}: compact prompt for ${entry.label}: system prompt ${shaped.stats.originalChars} -> ${shaped.stats.chars} characters`
+                        + (shaped.stats.toolChars ? `, output function ${shaped.stats.toolChars} -> ${shaped.stats.slimToolChars}` : "")
+                        + ` (~${requestTokens} -> ~${shaped.tokens} tokens).`, {
+                        dropped: shaped.stats.dropped,
+                        budgetChars: shaped.stats.budgetChars,
+                    });
+                }
+                logDebugEvent("ai-call", `${label}: request to ${entry.label} [${entry.provider}] (~${shaped.tokens} tokens).`, {
                     ...callShape,
                     maxTokens: limit.source === "koboldcpp" ? `${limit.tokens} (the game's limit for KoboldCpp)`
                         : limit.source === "custom" ? `${limit.tokens} (the entry's custom parameters)`
@@ -3129,9 +3172,12 @@ export async function callAI(systemPrompt, history, opts = {}) {
                     // asks again (it says so with onSend).
                     const live = showsActivity ? requestActivity.open({ label: `${label} → ${entry.label}` }) : null;
                     endedUnmarked = false;
-                    return dispatchToProvider(entry.provider, systemPrompt, roundHistory, {
+                    return dispatchToProvider(entry.provider, shaped.systemPrompt, roundHistory, {
                         ...providerOpts,
                         ...roundOpts,
+                        // The compact request: its own output function, and no
+                        // cache boundaries, which were offsets into the prompt as built.
+                        ...(shaped.stats ? { tool: shaped.tool, staticPrefixEnd: null, sharedPrefixEnd: null } : {}),
                         onChunk,
                         entrySettings: entry,
                         canFallBack,

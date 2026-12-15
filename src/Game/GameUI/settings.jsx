@@ -1134,7 +1134,11 @@ const ConnectionFields = ({ connection, sharedBy = 1 }) => {
         value={connection.apiKey}
         onChange={set("apiKey")}
         placeholder={selfHosted ? "Leave empty if your server needs none" : `Paste ${meta.label} API key`}
-        helperText={`Stored only in this browser.${sharedBy > 1 ? ` Shared by ${sharedBy} entries in your list.` : ""}`}
+        helperText={connection.managed === "env"
+            ? (connection.serverKey
+                ? "Set up from the server's .env file. Its key stays on the server and is added there to each request."
+                : "Set up from the server's .env file. Editing the file and restarting the server sets it up again.")
+            : `Stored only in this browser.${sharedBy > 1 ? ` Shared by ${sharedBy} entries in your list.` : ""}`}
         />
         <SettingsInput
         label="Custom parameters (JSON)"

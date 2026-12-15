@@ -42,7 +42,8 @@ test("a blank endpoint is not local, whatever page asks", () => {
 test("the preflight asks this rule of the entry, and the fetch path keeps one rule", () => {
     const main = read("./main.jsx");
     assert.match(main, /const windowIsLearned = \(entry\) => !endpointIsLocal\(entry\?\.endpoint\);/);
-    assert.match(main, /contextWindows\.refusal\(contextWindowKey\(entry\), requestTokens, \{ reserveTokens: answerReserve, trustLearned: windowIsLearned\(entry\) \}\)/);
+    // Sized as that entry is sent it: a compact request for a small local model (promptProfile.js).
+    assert.match(main, /contextWindows\.refusal\(contextWindowKey\(entry\), requestFor\(entry\)\.tokens, \{ reserveTokens: answerReserve, trustLearned: windowIsLearned\(entry\) \}\)/);
     // Nothing is learned from a local server's refusal: the return comes first.
     const remember = main.slice(main.indexOf("const rememberContextWindow = "), main.indexOf("const requestScope = "));
     assert.ok(remember.indexOf("if (!windowIsLearned(entry))") > 0);

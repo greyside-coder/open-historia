@@ -1,4 +1,6 @@
 /*! Open Historia — portions (CORS, AI relay, shutdown endpoint, hub proxy) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+// First: the .env file, before any module reads process.env (loadEnv.js).
+import { loadedEnvFile } from "./loadEnv.js";
 import { spawn } from "child_process";
 import crypto from "crypto";
 import dns from "dns";
@@ -130,6 +132,7 @@ import {
   relayTargetAllowed,
   sanitizeRelayHeaders,
 } from "./security.js";
+import { publicAiEnv, readAiEnv, SERVER_KEY_HEADER, serverKeyFor } from "./aiEnv.js";
 import { appendLog, clearLog, readLogSince } from "./logStore.js";
 import { desktopDownloadFor } from "./desktopDownload.js";
 
@@ -1379,6 +1382,21 @@ const relayTransport = (target) => (target.protocol === "https:" ? https : http)
 // Checks where a NAME resolves, which relayTargetAllowed cannot (security.js).
 const relayLookup = metadataGuardedLookup(dns.lookup);
 
+// The AI connection the .env file sets up (aiEnv.js), read once at start. The
+// page applies it to its Connections and Fallback list (envConnection.js); the
+// key stays here and the relay below adds it.
+const AI_ENV = readAiEnv(process.env);
+if (loadedEnvFile) console.log(`[env] read ${loadedEnvFile}`);
+if (AI_ENV?.target) {
+  console.log(`[ai] .env connection: ${AI_ENV.target} -> ${AI_ENV.baseUrl}${AI_ENV.model ? ` (${AI_ENV.model})` : ""}, prompt profile ${AI_ENV.profile}${AI_ENV.apiKey ? ", key held by the server" : ""}`);
+}
+for (const problem of AI_ENV?.problems ?? []) console.warn(`[ai] .env: ${problem}`);
+
+app.get("/api/ai/env-config", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(publicAiEnv(AI_ENV));
+});
+
 app.post("/api/ai/relay", largeJsonParser, async (req, res) => {
   const controller = new AbortController();
   let completed = false;
@@ -1434,8 +1452,19 @@ app.post("/api/ai/relay", largeJsonParser, async (req, res) => {
     // for us (case-insensitive, last wins), and this keeps that behaviour.
     // sanitizeRelayHeaders has already dropped content-length and host.
     const upstreamHeaders = { "content-type": "application/json" };
+    let wantsServerKey = false;
     for (const [key, value] of Object.entries(sanitizeRelayHeaders(headers))) {
+      if (key.toLowerCase() === SERVER_KEY_HEADER) {
+        wantsServerKey = true;
+        continue;
+      }
       upstreamHeaders[key.toLowerCase()] = value;
+    }
+    // A request whose key the server holds (the .env cloud connection): the
+    // key goes only to the configured address (serverKeyFor), never to another.
+    if (wantsServerKey) {
+      const serverKey = serverKeyFor(AI_ENV, target);
+      if (serverKey) upstreamHeaders.authorization = `Bearer ${serverKey}`;
     }
     if (body !== undefined) upstreamHeaders["content-length"] = Buffer.byteLength(body);
 

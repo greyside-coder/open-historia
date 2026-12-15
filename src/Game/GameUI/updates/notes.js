@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // Local models (greyside-coder fork, 2026-12-15): Game/AI/promptProfile.js and profiles/compact.js shape a
+    // request for a small model on this machine; server/aiEnv.js and Game/AI/envConnection.js set the AI up from .env.
+    id: "2026-12-local-models-compact",
+    kind: "minor",
+    date: "2026-12-15",
+    banners: [
+      {
+        title: "Small models on your own computer play the game",
+        items: [
+          "A model running on your own computer gets a shorter request that fits its memory: the rules it needs, your country, your neighbours and the powers in play in full, and the rest of the world in brief.",
+          "LM Studio is among the ready-made connections in the AI settings.",
+          "The game's server can set up your AI connection from a settings file, and switch between a local model and a cloud service with one line. A cloud key set there stays on the server.",
+        ],
+      },
+    ],
+  },
+  {
     // "remove the reccomended thing from command code on the popup when you start a game and dont have a configured key"
     // (the owner, 2026-11-10): GameUI/apiSetupPrompt.jsx ChoiceCard has no recommended badge or highlight.
     id: "2026-11-setup-choices-alike",

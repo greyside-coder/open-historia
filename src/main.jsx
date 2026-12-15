@@ -37,7 +37,18 @@ const registerServiceWorker = () => {
     }
 };
 
+// The AI connection the server's .env file names (Game/AI/envConnection.js).
+// Only a build with a server of its own has one: the website and the Android
+// app never ask.
+const applyServerAiConfig = () => {
+    if (import.meta.env.VITE_OH_WEB) return;
+    import("./Game/AI/envConnection.js")
+        .then(({ applyEnvAiConfig }) => applyEnvAiConfig())
+        .catch((error) => console.warn("[ai] the .env AI connection could not be applied:", error));
+};
+
 const mount = () => {
+    applyServerAiConfig();
     // Before the first render: every panel sizes itself from the visible height
     // (runtime/mobileUi.js), which on a phone is not 100vh.
     installAppHeight();
