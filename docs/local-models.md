@@ -36,3 +36,31 @@ Measured with `node scripts/prompt-size.mjs <save> --profile compact [--context-
 | Same, with a 280,000-character system prompt (a long campaign, synthetic) | ~78,000 tokens | ~11,500 tokens (16K window), ~10,300 (8K) |
 
 Not done: the advisor's and the leaders' conversation history is sent whole; only their system prompts are compacted.
+
+## Turkish terms and voice
+
+A small model writing Turkish tends to translate word for word, and sometimes
+translates the JSON keys too. Three pieces deal with that:
+
+- **The style guide**, `src/Game/AI/locales/trStyleGuide.js`: a glossary of
+  statecraft and diplomacy terms (puppet state = uydu devlet, overlord = hâmi
+  devlet, armistice = mütareke, treaty = antlaşma, sanctions = yaptırımlar,
+  coup = darbe…), the rules of the voice (formal, active voice, no "tarafından"
+  chains), and the JSON rules: keys stay in English exactly as the schema spells
+  them, only player-read text is Turkish. `callAI` appends it after the
+  language directive whenever the answer is in Turkish: about 410 tokens on the
+  compact profile (16 terms, 3 voice rules), about 740 on the standard one. The
+  JSON rules are never shortened. Another language gets a guide by adding a
+  file beside it and naming it in `locales/index.js`.
+- **The interface pack**: `node scripts/i18n/apply-tr-glossary.mjs` brings
+  `public/lang/tr.json` and `public/lang/prompts/tr.json` into line with the
+  glossary (whole-word rewrites, some only where the English line says
+  "event", "treaty" or "overlord", and a few lines rewritten by hand in
+  `TR_UI_OVERRIDES`). `--check` fails when a string has drifted; the test
+  `trStyleGuide.test.js` runs it. After changing a prompt pack, run
+  `node scripts/prompts/record-shipped-guidance.mjs` as usual.
+- **Key repair**, `src/Game/AI/jsonKeyRepair.js`: before an answer is checked,
+  a key that is the schema's key in another case or a known Turkish alias
+  ("olaylar", "Başlık", "durmaTarihi") is renamed back, only where the schema
+  has that key at that place and the answer does not already carry it. Values
+  are never touched.

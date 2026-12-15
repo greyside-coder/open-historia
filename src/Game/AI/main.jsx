@@ -50,7 +50,8 @@ import {
   latestSavedDiplomaticMemory,
   parseDiplomaticEnvelope,
 } from "../../runtime/diplomaticEnvelope.js";
-import { chatLanguageDirective, languageDirective } from "../../runtime/i18n.js";
+import { chatLanguageDirective, getStoredLanguage, languageDirective, resolveChatLanguage } from "../../runtime/i18n.js";
+import { styleDirectiveFor } from "./locales/index.js";
 import { withDifficultyPriority } from "../../runtime/difficulty.js";
 import { guardPromptTemplate, normalizePromptPack } from "./gameplayPrompts.js";
 import { notePromptsOverLimit } from "../../runtime/promptLimitNotice.js";
@@ -2968,6 +2969,11 @@ export async function callAI(systemPrompt, history, opts = {}) {
     if (directive) {
         systemPrompt = `${systemPrompt}\n\n${directive}`;
     }
+    // The language's own style guide (locales/index.js): its terms, its voice,
+    // and the rule that JSON keys stay English. Added per entry below, after
+    // the request is shaped, so no cut reaches it; the compact profile gets
+    // its short form.
+    const styleCode = !directive ? "" : languageMode === "chat" ? resolveChatLanguage() : getStoredLanguage();
 
     const { entries, preferredEntryId } = resolveTaskFallbackEntries(providerOpts.taskKey);
     // Named for where the call STARTS; the answer names who actually answered.
@@ -3075,7 +3081,9 @@ export async function callAI(systemPrompt, history, opts = {}) {
         const profile = profileForEntry(entry, profileSettings.setting, { isLocal: endpointIsLocal });
         if (!shapedRequests.has(profile)) {
             const shaped = shapeRequestForProfile({ profile, systemPrompt, tool: providerOpts.tool, contextTokens: profileSettings.contextTokens });
-            const tokens = profile === "standard" ? requestTokens : estimateTokens(requestChars({
+            const style = styleCode ? styleDirectiveFor(styleCode, { compact: profile === "compact" }) : "";
+            if (style) shaped.systemPrompt = `${shaped.systemPrompt}\n\n${style}`;
+            const tokens = profile === "standard" && !style ? requestTokens : estimateTokens(requestChars({
                 systemPrompt: shaped.systemPrompt,
                 history,
                 tools: [shaped.tool, ...(Array.isArray(lookups?.tools) ? lookups.tools : [])].filter(Boolean),

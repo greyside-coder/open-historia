@@ -10,6 +10,7 @@ import {
 import { INSTITUTION_LIFECYCLE_DECISIONS } from "../../runtime/institutions.js";
 import { INSTITUTION_CHAT_ACTION_KINDS } from "./institutionChatActions.js";
 import { extractJsonArray } from "./jsonSalvage.js";
+import { restoreSchemaKeys } from "./jsonKeyRepair.js";
 import { PLACE_FEED_MAX_TRENDS } from "../../runtime/placeFeed.js";
 import { WAR_ROOM_ORDERS, WAR_ROOM_STANCES } from "../../runtime/fronts/constants.js";
 import { FRONT_ORDERS_FIELD } from "./nativeFrontLedger.js";
@@ -4979,6 +4980,9 @@ const looksLikeBareEvent = (entry) => isPlainRecord(entry)
   && [entry.description, entry.summary, entry.date].some((text) => typeof text === "string" && text.trim());
 
 export const normalizeGameplayPayload = (taskKey, value) => {
+  // Keys a model wrote in the player's language, or in another case, put back
+  // to the schema's own before anything reads them (jsonKeyRepair.js).
+  if (GAMEPLAY_SCHEMAS[taskKey]) value = restoreSchemaKeys(value, GAMEPLAY_SCHEMAS[taskKey]).value;
   if (taskKey === "chatActions") return normalizeChatActionsShape(value);
   if (taskKey === "pregameHistory") return normalizePregameHistoryShape(value);
   if (taskKey === "idleDiplomacy") return normalizeIdleDiplomacyShape(value);
