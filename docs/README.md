@@ -26,6 +26,7 @@ New to the codebase? Read **[Architecture Overview](architecture.md)** first —
 - [AI System Overview](ai-overview.md) — Transport/provider dispatch, key/relay security, streaming vs buffered, token caps, and the `runJsonTask` strict/salvage task pipeline.
 - [Prompt-Making Guide](ai-prompts.md) — The reference for authoring and editing AI prompts: every variable, all tasks, end-to-end assembly, and the override/frozen-prompt model.
 - [AI Return Schemas & Validation](ai-schemas.md) — AI JSON return schemas, the two-layer validator, and the `runJsonTask` strict/salvage retry discipline.
+- [Local Models and the `.env` Connection](local-models.md) — Setting the AI up from `.env` (LM Studio or a cloud API, one-line switch, the key kept on the server), and the compact profile that fits a time skip into a 12B–24B model's window.
 - [Prompt Budget](prompt-budget.md) — What a time skip sends, part by part, and how much a provider can cache: `scripts/prompt-size.mjs`, and the sizes before and after each change of the prompt compression (Phases 0 to 2).
 - [Prompt Compression: the Quality A/B](prompt-compression-ab.md) — Whether the smaller skips read any worse: five saves through Gemini, code checks, a retention probe and a judge; round 2 measures the fixes (no spotlight, relevant countries in view, places, history tiers, the one-line list).
 

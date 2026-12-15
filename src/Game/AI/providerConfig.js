@@ -385,6 +385,7 @@ export const CONNECTION_TEMPLATES = [
     { name: "Groq", provider: "openai-compatible", endpoint: "https://api.groq.com/openai/v1", suggestedModel: "llama-3.3-70b-versatile" },
     { name: "OpenRouter", provider: "openai-compatible", endpoint: "https://openrouter.ai/api/v1", suggestedModel: "" },
     { name: "Local Ollama", provider: "openai-compatible", endpoint: "http://localhost:11434/v1", suggestedModel: "" },
+    { name: "Local LM Studio", provider: "openai-compatible", endpoint: "http://127.0.0.1:1234/v1", suggestedModel: "" },
 ];
 
 // The old configuration profiles, read by the migration only.
@@ -455,6 +456,9 @@ const normalizeConnection = (connection) => ({
     customParams: String(connection?.customParams ?? ""),
     toolStrict: connection?.toolStrict === true,
     suggestedModel: String(connection?.suggestedModel ?? ""),
+    // Set up from the server's .env file (envConnection.js): kept in step with
+    // the file, and its key, when there is one, held by the server.
+    ...(connection?.managed === "env" ? { managed: "env", serverKey: connection?.serverKey === true } : {}),
     ...(normalizeProvider(connection?.provider) === AGENT_PROVIDER ? { kinds: agentKinds(connection?.kinds), paused: connection?.paused === true } : {}),
 });
 
@@ -691,6 +695,7 @@ const resolveEntry = (entry, connectionsById) => {
         customParams: entry.customParamsOverride.trim() ? entry.customParamsOverride : connection.customParams,
         structuredMode: entry.structuredMode,
         toolStrict: connection.toolStrict,
+        ...(connection.serverKey === true ? { serverKey: true } : {}),
         label: describeEntry(model, connectionDisplayName(connection)),
         ...(connection.provider === AGENT_PROVIDER ? { kinds: connection.kinds, paused: connection.paused } : {}),
     };
@@ -740,6 +745,19 @@ const connectionName = (id) => {
     const connection = getConnections().find((candidate) => candidate.id === id);
     return connection ? connectionDisplayName(connection) : "(removed)";
 };
+
+// The whole setup at once, for the .env connection (envConnection.js), which
+// plans the Connections, the list and the task picks together.
+export function replaceAiSetup({ connections, list, picks }) {
+    if (Array.isArray(connections)) saveConnections(connections.map(normalizeConnection));
+    if (Array.isArray(list)) saveFallbackList(list.map(normalizeEntry));
+    if (picks && typeof picks === "object") writeJsonSetting(TASK_PICKS_KEY, picks);
+}
+
+export function getTaskPicks() {
+    const picks = readJsonSetting(TASK_PICKS_KEY, {});
+    return picks && typeof picks === "object" && !Array.isArray(picks) ? picks : {};
+}
 
 export function addConnection(fields) {
     const connection = normalizeConnection({ ...fields, id: undefined });
